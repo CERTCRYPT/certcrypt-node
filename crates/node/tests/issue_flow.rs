@@ -702,3 +702,82 @@ async fn node_reconciles_accepted_to_independent_ready_from_api() {
         "reconciled body must carry the settlement material from upstream: {body}"
     );
 }
+
+/// Stub issuance service whose operation read refuses with
+/// `403 integration_not_active`: the issuer's integration was deactivated, or its
+/// key regenerated, after the submission was accepted.
+async fn spawn_stub_api_integration_not_active() -> (SocketAddr, StubState) {
+    async fn refuse(
+        axum::extract::Path(_id): axum::extract::Path<String>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "integration_not_active",
+                "message": "integration_not_active: the integration this key set speaks for is deactivated, or its key was regenerated and the new key is not activated yet",
+            })),
+        )
+            .into_response()
+    }
+    let state = StubState::default();
+    let app = Router::new()
+        .route("/v1/submit", post(stub_submit_submission_set))
+        .route("/v1/operations/:operation_id", get(refuse))
+        .with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (addr, state)
+}
+
+/// When the issuance service says the issuer's integration is not active, the node
+/// relays that answer (403 `integration_not_active`) instead of serving its local
+/// `accepted` record: the local record would keep the issuer's SDK polling for a
+/// proof it cannot collect until the integration is active again.
+#[tokio::test]
+async fn node_relays_integration_not_active_instead_of_the_local_record() {
+    let now = Utc::now().trunc_subsecs(0);
+    let fixture = shared::submission_set_fixture::make_dev_submission_set(
+        now - Duration::minutes(1),
+        now + Duration::minutes(30),
+    );
+    let (api_addr, _stub) = spawn_stub_api_integration_not_active().await;
+    let node_addr = spawn_node(format!("http://{api_addr}")).await;
+    let client = reqwest::Client::new();
+
+    let commitments: Vec<serde_json::Value> = fixture
+        .submission_set
+        .certificates
+        .iter()
+        .map(|c| issue_member(c, &SEED_ISSUER_A))
+        .collect();
+    let issue_resp = signed(
+        client
+            .post(format!("http://{node_addr}/v1/issue"))
+            .json(&json!({ "commitments": commitments })),
+        &SEED_ISSUER_A,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(issue_resp.status(), 200, "issue accepted");
+    let issue_body: serde_json::Value = issue_resp.json().await.unwrap();
+    let operation_id = issue_body["results"][0]["operation_id"]
+        .as_str()
+        .expect("node-local operation_id")
+        .to_string();
+
+    let get_resp = signed(
+        client.get(format!("http://{node_addr}/v1/operations/{operation_id}")),
+        &SEED_ISSUER_A,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(get_resp.status(), 403);
+    let body: serde_json::Value = get_resp.json().await.unwrap();
+    assert_eq!(body["error"], "integration_not_active", "full body: {body}");
+}

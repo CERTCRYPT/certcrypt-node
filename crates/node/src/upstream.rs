@@ -227,6 +227,26 @@ impl UpstreamError {
         }
     }
 
+    /// The issuance service's refusal of a read because the issuer's integration is
+    /// not active (deactivated, or its key regenerated and the new key not yet
+    /// activated): HTTP 403 with `error: "integration_not_active"`. Returns the
+    /// service's body so the node can relay it unchanged. This is a final answer
+    /// about the issuer's own integration, not a transport failure: serving a
+    /// last-known local state instead would leave the issuer waiting for a result
+    /// it cannot collect until the integration is active again.
+    pub fn integration_not_active(&self) -> Option<serde_json::Value> {
+        match self {
+            UpstreamError::Status {
+                status: 403, body, ..
+            } => serde_json::from_str::<serde_json::Value>(body)
+                .ok()
+                .filter(|v| {
+                    v.get("error").and_then(|e| e.as_str()) == Some("integration_not_active")
+                }),
+            _ => None,
+        }
+    }
+
     /// The wait the service asked for, if it asked for one. Present on planned
     /// maintenance (`503`) and on rate limiting (`429`): both say "come back
     /// later", and spending a delivery attempt on them would turn a planned
@@ -622,9 +642,10 @@ impl UpstreamClient {
         }
         let resp = req.send().await?;
         let status = resp.status();
-        // No 404-to-None here, unlike get_operation: a 404 means the proven root
-        // resolves to no active integration (revoked, or never bound), which is a
-        // real answer the issuer must see — not a local record to fall back on.
+        // No 404-to-None here, unlike get_operation: there is no local record to
+        // fall back on, so every refusal is a real answer the issuer must see —
+        // including `403 integration_not_active` when the proven root speaks for
+        // no active integration.
         if !status.is_success() {
             return Err(UpstreamError::from_response(resp).await);
         }

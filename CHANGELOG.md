@@ -7,6 +7,10 @@ the environment the binary reads and the submission sets it produces.
 Entries are one line per change: `type:scope: what changed`, where `type` is
 `feature`, `bugfix`, `breaking`, `deprecation`, `security` or `docs`.
 
+## 1.0.1
+
+* bugfix:HTTP API: `GET /v1/operations/{operation_id}`, `GET /v1/emissions/by-commitment/{independence_ref}` and `GET /v1/emissions/unresolved` relay the issuance service's `403 integration_not_active` (the issuer's integration was deactivated, or its key regenerated and the new key not yet activated) instead of serving the local record, which kept the issuer waiting at `accepted`
+
 ## 1.0.0
 
 * feature:HTTP API: `POST /v1/activate`, `POST /v1/issue`, `GET /v1/operations/{operation_id}`, `GET /v1/emissions/by-commitment/{independence_ref}`, `GET /v1/emissions/unresolved`, `GET /v1/outbox/dead` and `POST /v1/outbox/dead/{request_id}/redrive`, specified in `openapi/node.openapi.yaml`

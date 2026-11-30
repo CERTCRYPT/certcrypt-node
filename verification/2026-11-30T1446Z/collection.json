@@ -1,0 +1,41 @@
+{
+  "repository": "certcrypt-node",
+  "certification": "2026-11-30T1446Z",
+  "issued_under": "rules/2026-01",
+  "collection_profile": "subject.collection/1",
+  "leaf_profile": "subject.binary/1",
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "sha3_256": "a703d0aeca6510203116f245af54f74a89da6f176dd33c25a286a5458e77ce53"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha3_256": "e4eda8cb59ffd5f54c60e268b0e3bd9323cd5c701b3088b65c1f22db9f3c37d8"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha3_256": "0f5fbffb236579cf3c300d8eb56e9f0d127c833a45d98da273d42bdfc953aa9d"
+    },
+    {
+      "path": "crates/node/src/http.rs",
+      "sha3_256": "826fd8e7eae88b5efc57f768270ed36ea21610e045578fb48e1427b0edb3a24f"
+    },
+    {
+      "path": "crates/node/src/upstream.rs",
+      "sha3_256": "4108f4820c917a7c3c5ea35377551f2716c0a929d3f518ef6caec597ced57ce0"
+    },
+    {
+      "path": "crates/node/tests/issue_flow.rs",
+      "sha3_256": "aeadd7dab7a4bfd3f6805dd12b9f97d53c6ec30e783ddd902366105036fc0dde"
+    },
+    {
+      "path": "openapi/node.openapi.yaml",
+      "sha3_256": "c739d022cdc80fcfa59ff719d9cd051d0e601733bcb7f542dbe5dacc4c98d8bf"
+    }
+  ],
+  "declared_cardinality": 7,
+  "collection_root": "43ca542576d29f1e970d2bbbd201a57b72a582fbb3857c799d53afe290a7e8e4",
+  "subtree_root": "1b090a68eaff0c6996d924be14e781076f33c205fc2db347dcfb54c883027e00",
+  "procedure": "verification/README.md"
+}

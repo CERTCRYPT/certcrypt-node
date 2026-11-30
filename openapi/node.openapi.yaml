@@ -20,7 +20,7 @@
 openapi: 3.1.0
 info:
   title: CERTCRYPT Node HTTP API
-  version: 1.0.0
+  version: 1.0.1
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -619,6 +619,8 @@ paths:
                       upstream_operation_id: 01JDQ9B4P8R1T4W7Y0B3D6F9H2
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/IntegrationNotActive'
         '404':
           description: No operation with this id in the caller's scope.
           content:
@@ -688,6 +690,8 @@ paths:
                     settlement_material: 'eyJzZXR0bGVtZW50X3Byb2ZpbGVfaWQiO…'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/IntegrationNotActive'
         '404':
           description: The issuance service has no emission for this digest (`not_found`).
           content:
@@ -776,11 +780,12 @@ paths:
                 type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/IntegrationNotActive'
         '4XX':
           description: |
-            The issuance service refused the read; its status code is relayed
-            (for example `404` when the proven key-set root resolves to no
-            active integration). The upstream body and `Retry-After` are not
+            The issuance service refused the read for another reason; its
+            status code is relayed. The upstream body and `Retry-After` are not
             relayed.
           content:
             application/json:
@@ -999,6 +1004,21 @@ components:
         text/plain:
           schema:
             type: string
+    IntegrationNotActive:
+      description: |
+        The issuance service refused the read because the issuer's integration
+        is not active: it was deactivated, or its key was regenerated and the
+        new key is not activated yet. The service's body is relayed unchanged.
+        This is a final answer about the issuer's own integration: emissions
+        accepted earlier still settle, and become readable once the integration
+        is active again.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NodeError'
+          example:
+            error: integration_not_active
+            message: 'integration_not_active: the integration this key set speaks for is deactivated, or its key was regenerated and the new key is not activated yet'
     RelayedUpstreamStatus:
       description: |
         The issuance service's status code, relayed. The body is the service's

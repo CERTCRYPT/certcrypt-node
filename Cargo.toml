@@ -23,7 +23,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-version = "1.0.0"
+version = "1.0.1"
 authors = ["CERTCRYPT"]
 
 [workspace.dependencies]

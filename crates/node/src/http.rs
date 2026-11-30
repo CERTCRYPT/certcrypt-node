@@ -1738,6 +1738,12 @@ async fn get_emission_by_commitment(
         .await
     {
         Ok(Some(body)) => (StatusCode::OK, Json(body)).into_response(),
+        // The issuer's integration is not active: relay the service's answer as is.
+        Err(e) if e.integration_not_active().is_some() => (
+            StatusCode::FORBIDDEN,
+            Json(e.integration_not_active().unwrap_or_default()),
+        )
+            .into_response(),
         // No local fallback HERE, unlike the operation route: this lookup has no
         // local record to fall back TO, so a miss is a miss and says so.
         Ok(None) => (
@@ -1848,6 +1854,16 @@ async fn get_operation(
                 operator_read.as_deref(),
             )
             .await;
+        // The issuer's integration is not active (deactivated, or its key
+        // regenerated and the new key not yet activated). That is a final answer
+        // for this read, not a reconciliation failure: relay it instead of the
+        // local record, whose `accepted` would keep the issuer waiting for a proof
+        // it cannot collect until the integration is active again.
+        if let Err(e) = &reconciled {
+            if let Some(body) = e.integration_not_active() {
+                return (StatusCode::FORBIDDEN, Json(body)).into_response();
+            }
+        }
         match &reconciled {
             Ok(Some(_)) => {}
             Ok(None) => tracing::debug!(
@@ -1956,6 +1972,11 @@ async fn get_unresolved_emissions(
         // "what do I have open?" that could stand in for the issuance service's. Surfacing the
         // failure beats an empty list, which a reconciler would read as "nothing
         // pending" and act on by re-emitting.
+        Err(e) if e.integration_not_active().is_some() => (
+            StatusCode::FORBIDDEN,
+            Json(e.integration_not_active().unwrap_or_default()),
+        )
+            .into_response(),
         Err(e) => {
             let (status, detail) = match &e {
                 crate::upstream::UpstreamError::Status { status, .. } => (
