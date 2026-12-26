@@ -213,8 +213,8 @@ pub struct BatchBindingPreimage {
 // A settlement leaf is the Merkle root over the commitments accepted into that
 // leaf (`subtree_root`). Each commitment carries its own inclusion path
 // `commitment → subtree_root`, chained beneath the `leaf → settlement_root`
-// path, so a single commitment's Proof of Independence verifies without the
-// other commitments in the same leaf (`independence.proof/1 §7.10/§10.8`).
+// path, so the `independence_proof` for a single commitment verifies without
+// the other commitments in the same leaf (`independence.proof/1 §7.10/§10.8`).
 //
 // This is a self-contained second Merkle level built on the *same* `merkle`
 // primitives as the batch level — `compute_subtree_root` reuses

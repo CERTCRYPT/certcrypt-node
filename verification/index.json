@@ -5,8 +5,8 @@
       "certification": "2026-11-26T1728Z"
     },
     ".githooks/pre-push": {
-      "sha3_256": "3238460dd895ab42468646da9e58e09f41daf2300b6eb6f972880b978ac4c2c2",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "1756cbd9791ab9277b54698379ce07fccecdb02fb9ece1a480962f334a3b65e9",
+      "certification": "2026-12-25T1955Z"
     },
     ".github/CODEOWNERS": {
       "sha3_256": "7d0ada84d0092ba2067988989cfd6cc43f1ab127b08671553575cd43cd98fa18",
@@ -25,16 +25,16 @@
       "certification": "2026-11-26T1728Z"
     },
     "CHANGELOG.md": {
-      "sha3_256": "a703d0aeca6510203116f245af54f74a89da6f176dd33c25a286a5458e77ce53",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "7751d579d3d72e0c3a76c4456d8efe037fe387f4f1890d9f34f46c4ad78ea4ab",
+      "certification": "2026-12-25T1955Z"
     },
     "Cargo.lock": {
-      "sha3_256": "e4eda8cb59ffd5f54c60e268b0e3bd9323cd5c701b3088b65c1f22db9f3c37d8",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "1fcc315fb857eece9e9ada55f7f1df832f453cf68ce71ccd3ebfacc06a3cb5fb",
+      "certification": "2026-12-25T1955Z"
     },
     "Cargo.toml": {
-      "sha3_256": "0f5fbffb236579cf3c300d8eb56e9f0d127c833a45d98da273d42bdfc953aa9d",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "48e8c76462fb0807a46447607d917c524210f4b8a9f26f4fbcf30a8f7eb12ae5",
+      "certification": "2026-12-25T1955Z"
     },
     "LICENSE": {
       "sha3_256": "781bb118a03ab698f629da9d9d2cb11112fbb43d8a0af960ad9c4942088ccdc7",
@@ -69,8 +69,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/core/src/submission_set_builder.rs": {
-      "sha3_256": "15c5df02a9030f9ea3f7677e434e7d501322996d87829fd752a8341ec455ca5d",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "18c99cdb6464fd263f0a4621f0b182b1ded8d01c50ba44d3531d4c8209260850",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/core/tests/conformance_parity.rs": {
       "sha3_256": "98df1ffd4fd73123ee4e5b5ddc0dd8cc496b1d07349e00dd0d4d890b82eeb9d3",
@@ -89,8 +89,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/Cargo.toml": {
-      "sha3_256": "9f710aee5b87547b17def7b272a8cb89566dc21861c2283bfb9bef08b631a048",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "627b2d00adb6ebc56245736e0ce96a8035b1c523c92471813f61263b477049e5",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/examples/bench_store_concurrency.rs": {
       "sha3_256": "a956a7ea1f5256416457307379cdf1772e4360592d56e0db3639b61e6a600466",
@@ -117,8 +117,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/src/auth.rs": {
-      "sha3_256": "c88d969fda87cfe0181dbf8d29d305012dc9a5fdab34997a1bcdee6743666e76",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "c3ba23f37eb2d11c6f753afcf0243cf06dc5bf3f72c4a2ac5c6ffbd164952c08",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/src/background_lock.rs": {
       "sha3_256": "0203bbf51dd67fe30ec02d14a56405fdb262b5b98c5e07921e74cd0dc7eb3479",
@@ -137,20 +137,24 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/src/http.rs": {
-      "sha3_256": "826fd8e7eae88b5efc57f768270ed36ea21610e045578fb48e1427b0edb3a24f",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "bab6b030cf1d1a09bb0031186b74db3383a32cf09f40ddf06843a0c556fc95bf",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/src/journaling.rs": {
       "sha3_256": "8c4fbcb88056ae90351fda2585d6261cee5edb73fcc8231a3a52aee1e90153af",
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/src/lib.rs": {
-      "sha3_256": "a6bab0efc2be274927015dd3e4ed73a72821338bc0a1fc258e5d406215997cfb",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "a3cdca3b7d62f5bf796b4c85140c79e370d0bbf18098af52c5003ad8ed50e248",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/src/main.rs": {
-      "sha3_256": "d908266b8932266ad216108fa6a6cd08324c948691b87b7e1638b7cf300fd4b0",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "a965af7c5fb57c0fe00589cd769ff26d85b4af868c0eb794492ba7dc0647054c",
+      "certification": "2026-12-25T1955Z"
+    },
+    "crates/node/src/operation_reads.rs": {
+      "sha3_256": "5f98d642fdb8ee26c980d43fdffe4d2f0fd4330e3899b9b0c3338c373becdf03",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/src/ops.rs": {
       "sha3_256": "e47371da07a76a40c41c1e13a785d276a2cb63930946721ba30d10235c168ac5",
@@ -169,16 +173,16 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/src/sqlite_journal.rs": {
-      "sha3_256": "4e191600c49544fe4c42c8c7225c2c3b56759d0a67f95aa3fd37c2164b8135b5",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "b33824501f701da7107e3970c0b662b99022261391a015fc259680a3b87ebab7",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/src/store.rs": {
       "sha3_256": "761f00a89e083fb26852832f7145cd1d3bc431b5acfaaf4b04c91eb3307cdf56",
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/src/upstream.rs": {
-      "sha3_256": "4108f4820c917a7c3c5ea35377551f2716c0a929d3f518ef6caec597ced57ce0",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "a30bf69f057174315f9dd068facb6c5ea421d9d3739523323a365e7edcbcb5e2",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/tests/delivery_resilience.rs": {
       "sha3_256": "cc6312824202f5f4306228c85346ee15fbc712aee3370fb4f9a2e021d706c2ee",
@@ -189,8 +193,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/node/tests/issue_flow.rs": {
-      "sha3_256": "aeadd7dab7a4bfd3f6805dd12b9f97d53c6ec30e783ddd902366105036fc0dde",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "5814f74126d99002a108238051373afacc22383e32ebf01012859e9d9e2744a4",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/node/tests/load_resilience.rs": {
       "sha3_256": "634ede3eddf1aaa837bef40b2081b18b2651c9060d19c2904309afed582cec1c",
@@ -265,8 +269,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/protocol-core/capacity-artifacts/src/settlement.rs": {
-      "sha3_256": "4a3ea3de37e0bf8b5942bd3c7813cdeae42c9d0c13cb8a7f77ce6202fb781c54",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "41e6c5e0c99242e54cccead6e1d944b59ace89280b4e5228d390d05bdab4bfd1",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/protocol-core/capacity-artifacts/src/submission_set.rs": {
       "sha3_256": "81f0cfd3a9559f63b15cf52586e988f0b56161c757a9126f134d9cbec816f430",
@@ -289,8 +293,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "crates/protocol-core/capacity-verify/src/composite.rs": {
-      "sha3_256": "7cbe81045c869e05f73c92082f5510020f008d5594dd499e8704ea4ac530ffcd",
-      "certification": "2026-11-26T1728Z"
+      "sha3_256": "6cb6dd073eaafe1f525a524da96e42183e00174be85e1f716ca60470a8f2448a",
+      "certification": "2026-12-25T1955Z"
     },
     "crates/protocol-core/capacity-verify/src/ecdsa_p256.rs": {
       "sha3_256": "18372fd9fd4bd5e5a5163f35db3e251e15a8aed736fc8e6964cdcd1429b84d6c",
@@ -333,8 +337,8 @@
       "certification": "2026-11-26T1728Z"
     },
     "openapi/node.openapi.yaml": {
-      "sha3_256": "c739d022cdc80fcfa59ff719d9cd051d0e601733bcb7f542dbe5dacc4c98d8bf",
-      "certification": "2026-11-30T1446Z"
+      "sha3_256": "8969a9b8e22bc6918289ee02e44890f4b92a65ae22261b81ff284a9855cabb9b",
+      "certification": "2026-12-25T1955Z"
     },
     "scripts/ci.sh": {
       "sha3_256": "865dcb11313c5473302d905fbb0ebf178fdb28d1c00a02810552613287fb354e",
@@ -363,6 +367,11 @@
       "id": "2026-11-30T1446Z",
       "files": 7,
       "subtree_root": "1b090a68eaff0c6996d924be14e781076f33c205fc2db347dcfb54c883027e00"
+    },
+    {
+      "id": "2026-12-25T1955Z",
+      "files": 17,
+      "subtree_root": "d5da934bfb719a40965f505d3a55fe5122ca6a52c032874af84960696d51c578"
     }
   ],
   "repository": "certcrypt-node",

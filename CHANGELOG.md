@@ -7,6 +7,12 @@ the environment the binary reads and the submission sets it produces.
 Entries are one line per change: `type:scope: what changed`, where `type` is
 `feature`, `bugfix`, `breaking`, `deprecation`, `security` or `docs`.
 
+## 1.0.2
+
+* bugfix:HTTP API: `GET /v1/emissions/unresolved` and `GET /v1/emissions/by-commitment/{independence_ref}` relay the issuance service's `Retry-After` when it answers 503 or 429, so the issuer's SDK waits as long as the service asked; every relayed `Retry-After`, `POST /v1/integrations/activate` included, is clamped to 1 to 900 seconds; `by-commitment` relays that 503 or 429 with `upstream_unavailable` instead of answering 502
+* bugfix:Journal: a retention batch reads only the rows it can stamp or purge, through partial indexes, so its cost no longer grows with the size of the journal; on a journal of millions of records each batch used to walk the whole table to stamp rows that, once stamped, never return. The indexes are built once, the first time this version opens the journal
+* feature:HTTP API: `GET /v1/operations/{operation_id}` coalesces its reads of the issuance service per issuer and upstream operation: concurrent reads of members of one submission set send one upstream request, and an answer that is not terminal (or a `429`/`503`) is reused for up to 2 seconds; a terminal answer is never reused; the node keeps up to 250,000 such answers (one per upstream operation in progress, not per member), and expiring or evicting them costs, on average, the same however many are kept
+
 ## 1.0.1
 
 * bugfix:HTTP API: `GET /v1/operations/{operation_id}`, `GET /v1/emissions/by-commitment/{independence_ref}` and `GET /v1/emissions/unresolved` relay the issuance service's `403 integration_not_active` (the issuer's integration was deactivated, or its key regenerated and the new key not yet activated) instead of serving the local record, which kept the issuer waiting at `accepted`

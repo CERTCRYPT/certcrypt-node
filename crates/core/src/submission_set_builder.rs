@@ -161,9 +161,10 @@ pub fn assemble_submission_set(
         return Err("submission set is empty: a settlement leaf needs at least one member".into());
     }
     // Set cardinality bound (submission-set/1 §8.1): refuse to assemble an
-    // over-cardinality set. The node is the accumulation point under
-    // the node owns the submission set, so this is the producer-side fail-fast;
-    // the issuance service's submit endpoint enforces the same bound independently (fail-closed).
+    // over-cardinality set. The node builds the set from the commitments of
+    // one issue request, so this check fails fast on the producer side; the
+    // issuance service's submit endpoint enforces the same bound independently
+    // (fail-closed).
     if members.len() > capacity_artifacts::submission_set::MAX_SUBMISSION_SET_MEMBERS {
         return Err(format!(
             "submission set exceeds the maximum of {} members (got {}); refuse to assemble \

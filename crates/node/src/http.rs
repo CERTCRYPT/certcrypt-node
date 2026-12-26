@@ -939,10 +939,8 @@ async fn activate(State(state): State<NodeState>, Json(body): Json<serde_json::V
                 Err(_) => (code, body).into_response(),
             };
             if let Some(d) = retry_after {
-                if let Ok(v) = axum::http::HeaderValue::from_str(&d.as_secs().to_string()) {
-                    resp.headers_mut()
-                        .insert(axum::http::header::RETRY_AFTER, v);
-                }
+                resp.headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, relayed_retry_after(d));
             }
             resp
         }
@@ -1754,6 +1752,24 @@ async fn get_emission_by_commitment(
             })),
         )
             .into_response(),
+        // The service asked for a pause (503 or 429 with `Retry-After`): relay
+        // its status and the wait, so the issuer comes back when told to.
+        Err(e @ crate::upstream::UpstreamError::Status { status, .. })
+            if e.retry_after().is_some() =>
+        {
+            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+            with_upstream_retry_after(
+                (
+                    code,
+                    Json(serde_json::json!({
+                        "error": "upstream_unavailable",
+                        "message": "the issuance service asked to retry later",
+                    })),
+                )
+                    .into_response(),
+                &e,
+            )
+        }
         Err(e) => {
             tracing::warn!(independence_ref, error = %e, "by-commitment read failed upstream");
             (
@@ -1802,7 +1818,7 @@ async fn get_operation(
 
     // Reconcile a NON-TERMINAL local record with the issuance service. The node's journal only
     // records the submit-time outcome (`Accepted`); the terminal
-    // `independent_ready` transition + the PoI/settlement material are finalized
+    // `independent_ready` transition + the `independence_proof`/settlement material are finalized
     // ASYNCHRONOUSLY by the issuance service. Without this, an accepted member would
     // sit at `accepted` in the node forever and the issuer's SDK (which only talks
     // to the node) would never observe `independent_ready` — the loop the issuer
@@ -1836,8 +1852,6 @@ async fn get_operation(
             .get("x-certcrypt-issuer-read")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
-        let operator_read =
-            build_operator_read_proof(&state, issuer_read.as_deref(), upstream_operation_id);
 
         // `if let` rather than `match`: the other arm — the service has no view yet (404)
         // or a transport error — is a deliberate no-op. Falling through to the
@@ -1846,25 +1860,53 @@ async fn get_operation(
         // The no-op arm is deliberate, but it must not be INVISIBLE: a silent
         // fallback is indistinguishable from "the issuance service says accepted", and that is
         // what would make this failure slow to notice.
+        //
+        // The read is COALESCED per (scope, upstream operation id): every member
+        // of one submission set shares one upstream operation, so concurrent
+        // reads wait for a single upstream request and a non-terminal answer is
+        // reused for a short window (see `crate::operation_reads`). The node's
+        // half of the read chain is signed only when this read actually goes
+        // upstream.
+        let fetch = {
+            let state = state.clone();
+            let upstream_operation_id = upstream_operation_id.clone();
+            move || {
+                let operator_read = build_operator_read_proof(
+                    &state,
+                    issuer_read.as_deref(),
+                    &upstream_operation_id,
+                );
+                let upstream = Arc::clone(&state.upstream);
+                let upstream_operation_id = upstream_operation_id.clone();
+                let issuer_read = issuer_read.clone();
+                async move {
+                    upstream
+                        .get_operation(
+                            &upstream_operation_id,
+                            issuer_read.as_deref(),
+                            operator_read.as_deref(),
+                        )
+                        .await
+                }
+            }
+        };
         let reconciled = state
             .upstream
-            .get_operation(
-                upstream_operation_id,
-                issuer_read.as_deref(),
-                operator_read.as_deref(),
-            )
+            .operation_reads()
+            .read(&issuer.holder_key_set_root, upstream_operation_id, fetch)
             .await;
+        let reconciled = reconciled.as_ref();
         // The issuer's integration is not active (deactivated, or its key
         // regenerated and the new key not yet activated). That is a final answer
         // for this read, not a reconciliation failure: relay it instead of the
         // local record, whose `accepted` would keep the issuer waiting for a proof
         // it cannot collect until the integration is active again.
-        if let Err(e) = &reconciled {
+        if let Err(e) = reconciled {
             if let Some(body) = e.integration_not_active() {
                 return (StatusCode::FORBIDDEN, Json(body)).into_response();
             }
         }
-        match &reconciled {
+        match reconciled {
             Ok(Some(_)) => {}
             Ok(None) => tracing::debug!(
                 upstream_operation_id,
@@ -1900,7 +1942,7 @@ async fn get_operation(
             {
                 // Forward the issuance service's authoritative view (status, and when terminal
                 // the `independence_proof` + `settlement_material`) to the issuer.
-                return (StatusCode::OK, Json(api_body)).into_response();
+                return (StatusCode::OK, Json(api_body.clone())).into_response();
             }
         }
     }
@@ -1985,9 +2027,37 @@ async fn get_unresolved_emissions(
                 ),
                 _ => (StatusCode::BAD_GATEWAY, "upstream unreachable"),
             };
-            (status, Json(serde_json::json!({ "error": detail }))).into_response()
+            with_upstream_retry_after(
+                (status, Json(serde_json::json!({ "error": detail }))).into_response(),
+                &e,
+            )
         }
     }
+}
+
+/// Add the issuance service's `Retry-After` to a relayed refusal when it asked
+/// for a pause (503 or 429, see [`crate::upstream::UpstreamError::retry_after`]).
+/// The issuer's SDK waits that long instead of retrying on its own schedule.
+fn with_upstream_retry_after(
+    mut resp: Response,
+    error: &crate::upstream::UpstreamError,
+) -> Response {
+    if let Some(wait) = error.retry_after() {
+        resp.headers_mut()
+            .insert(axum::http::header::RETRY_AFTER, relayed_retry_after(wait));
+    }
+    resp
+}
+
+/// The `Retry-After` value the node relays: the service's wait in whole
+/// seconds, clamped to the range clients honor (1 to 900), so the header
+/// always meets the node's published contract.
+fn relayed_retry_after(wait: std::time::Duration) -> axum::http::HeaderValue {
+    let w = wait.clamp(
+        crate::relay::MIN_HONOURED_RETRY_AFTER,
+        crate::relay::MAX_HONOURED_RETRY_AFTER,
+    );
+    axum::http::HeaderValue::from(w.as_secs())
 }
 
 /// One dead-lettered submission, as exposed to the issuer. Zero-data: NEVER the

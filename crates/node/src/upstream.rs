@@ -335,6 +335,9 @@ pub struct UpstreamClient {
     base_url: String,
     http: reqwest::Client,
     request_timeout: std::time::Duration,
+    /// Coalesces this client's operation status reads (see
+    /// [`crate::operation_reads`]). Clones of the client share it.
+    operation_reads: std::sync::Arc<crate::operation_reads::OperationReads>,
 }
 
 impl UpstreamClient {
@@ -365,7 +368,13 @@ impl UpstreamClient {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             http,
             request_timeout: std::time::Duration::from_secs(total),
+            operation_reads: Default::default(),
         }
+    }
+
+    /// The coalescer for operation status reads made through this client.
+    pub fn operation_reads(&self) -> &std::sync::Arc<crate::operation_reads::OperationReads> {
+        &self.operation_reads
     }
 
     /// The total budget of one upstream request. An inline submit cannot still be
@@ -527,8 +536,8 @@ impl UpstreamClient {
 
     /// Fetch the current, authoritative state of ONE operation from the issuance service by its
     /// upstream operation id. The node's journal only records the submit-time
-    /// outcome (`Accepted`); the terminal `independent_ready` transition + the PoI
-    /// and settlement material are owned by the issuance service and finalized
+    /// outcome (`Accepted`); the terminal `independent_ready` transition + the
+    /// `independence_proof` and settlement material are owned by the issuance service and finalized
     /// ASYNCHRONOUSLY. This is the read path the node uses to RECONCILE a
     /// non-terminal local record with the issuance service so the issuer (who only talks to the
     /// node) can observe the terminal state.

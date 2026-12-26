@@ -1,0 +1,81 @@
+{
+  "repository": "certcrypt-node",
+  "certification": "2026-12-25T1955Z",
+  "issued_under": "rules/2026-01",
+  "collection_profile": "subject.collection/1",
+  "leaf_profile": "subject.binary/1",
+  "files": [
+    {
+      "path": ".githooks/pre-push",
+      "sha3_256": "1756cbd9791ab9277b54698379ce07fccecdb02fb9ece1a480962f334a3b65e9"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "sha3_256": "7751d579d3d72e0c3a76c4456d8efe037fe387f4f1890d9f34f46c4ad78ea4ab"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha3_256": "1fcc315fb857eece9e9ada55f7f1df832f453cf68ce71ccd3ebfacc06a3cb5fb"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha3_256": "48e8c76462fb0807a46447607d917c524210f4b8a9f26f4fbcf30a8f7eb12ae5"
+    },
+    {
+      "path": "crates/core/src/submission_set_builder.rs",
+      "sha3_256": "18c99cdb6464fd263f0a4621f0b182b1ded8d01c50ba44d3531d4c8209260850"
+    },
+    {
+      "path": "crates/node/Cargo.toml",
+      "sha3_256": "627b2d00adb6ebc56245736e0ce96a8035b1c523c92471813f61263b477049e5"
+    },
+    {
+      "path": "crates/node/src/auth.rs",
+      "sha3_256": "c3ba23f37eb2d11c6f753afcf0243cf06dc5bf3f72c4a2ac5c6ffbd164952c08"
+    },
+    {
+      "path": "crates/node/src/http.rs",
+      "sha3_256": "bab6b030cf1d1a09bb0031186b74db3383a32cf09f40ddf06843a0c556fc95bf"
+    },
+    {
+      "path": "crates/node/src/lib.rs",
+      "sha3_256": "a3cdca3b7d62f5bf796b4c85140c79e370d0bbf18098af52c5003ad8ed50e248"
+    },
+    {
+      "path": "crates/node/src/main.rs",
+      "sha3_256": "a965af7c5fb57c0fe00589cd769ff26d85b4af868c0eb794492ba7dc0647054c"
+    },
+    {
+      "path": "crates/node/src/operation_reads.rs",
+      "sha3_256": "5f98d642fdb8ee26c980d43fdffe4d2f0fd4330e3899b9b0c3338c373becdf03"
+    },
+    {
+      "path": "crates/node/src/sqlite_journal.rs",
+      "sha3_256": "b33824501f701da7107e3970c0b662b99022261391a015fc259680a3b87ebab7"
+    },
+    {
+      "path": "crates/node/src/upstream.rs",
+      "sha3_256": "a30bf69f057174315f9dd068facb6c5ea421d9d3739523323a365e7edcbcb5e2"
+    },
+    {
+      "path": "crates/node/tests/issue_flow.rs",
+      "sha3_256": "5814f74126d99002a108238051373afacc22383e32ebf01012859e9d9e2744a4"
+    },
+    {
+      "path": "crates/protocol-core/capacity-artifacts/src/settlement.rs",
+      "sha3_256": "41e6c5e0c99242e54cccead6e1d944b59ace89280b4e5228d390d05bdab4bfd1"
+    },
+    {
+      "path": "crates/protocol-core/capacity-verify/src/composite.rs",
+      "sha3_256": "6cb6dd073eaafe1f525a524da96e42183e00174be85e1f716ca60470a8f2448a"
+    },
+    {
+      "path": "openapi/node.openapi.yaml",
+      "sha3_256": "8969a9b8e22bc6918289ee02e44890f4b92a65ae22261b81ff284a9855cabb9b"
+    }
+  ],
+  "declared_cardinality": 17,
+  "collection_root": "0bddd0103a7201baa79ac036ab63b11fb9eda609c3e35983a1f52deb608c7151",
+  "subtree_root": "d5da934bfb719a40965f505d3a55fe5122ca6a52c032874af84960696d51c578",
+  "procedure": "verification/README.md"
+}

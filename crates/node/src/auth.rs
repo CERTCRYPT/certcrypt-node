@@ -17,7 +17,7 @@
 //! Zero-trust (verify, don't trust): the node does NOT hold a list of issuer
 //! tokens and does NOT call the issuance service to validate. The issuer PRESENTS a
 //! proof and the node VERIFIES it locally with only the system-domain's public
-//! key — exactly as the offline verifier checks a PoI. This mirrors, in the
+//! key — exactly as the offline verifier checks an `independence_proof`. This mirrors, in the
 //! issuer→node direction, the `operator.recognition/1` proof the node presents
 //! to the issuance service.
 //!

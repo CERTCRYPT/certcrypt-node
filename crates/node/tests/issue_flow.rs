@@ -100,7 +100,7 @@ async fn stub_submit_submission_set(
 
 /// Stub of the issuance service's `GET /v1/operations/{id}`. Models the ASYNCHRONOUS terminal
 /// transition the real issuance service performs: an accepted operation is finalized to
-/// `independent_ready` with its PoI + settlement material out-of-band. This lets
+/// `independent_ready` with its `independence_proof` + settlement material out-of-band. This lets
 /// the node's reconciliation path (a non-terminal local record → fresh upstream view)
 /// be exercised without a real issuance service or chain. Any id starting with
 /// `OP-UPSTREAM-` is reported as terminal.
@@ -638,7 +638,7 @@ async fn health_ok() {
 /// The node RECONCILES a non-terminal local record with the issuance service: after a member
 /// is accepted (local state `accepted`), a `GET /v1/operations/{id}` on the node
 /// proxies to the issuance service by the `upstream_operation_id` and returns the issuance service's fresh
-/// terminal view (`independent_ready` + PoI + settlement material) — closing the
+/// terminal view (`independent_ready` + `independence_proof` + settlement material) — closing the
 /// loop the issuer's SDK polls. Without this the node would report `accepted`
 /// forever and the SDK would never observe `independent_ready`.
 #[tokio::test]
@@ -695,7 +695,7 @@ async fn node_reconciles_accepted_to_independent_ready_from_api() {
     );
     assert!(
         body["independence_proof"].is_string(),
-        "reconciled body must carry the PoI from upstream: {body}"
+        "reconciled body must carry the independence_proof from upstream: {body}"
     );
     assert!(
         body["settlement_material"].is_string(),
@@ -780,4 +780,295 @@ async fn node_relays_integration_not_active_instead_of_the_local_record() {
     assert_eq!(get_resp.status(), 403);
     let body: serde_json::Value = get_resp.json().await.unwrap();
     assert_eq!(body["error"], "integration_not_active", "full body: {body}");
+}
+
+/// Stub issuance service whose recovery reads ask for a pause: the unresolved
+/// enumeration answers `503` and the digest lookup `429`, both with
+/// `Retry-After`; a digest of all zeros answers `500` with none.
+async fn spawn_stub_api_asking_to_wait() -> SocketAddr {
+    use axum::response::IntoResponse;
+    async fn unresolved() -> axum::response::Response {
+        (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "7")],
+            Json(json!({ "error": "maintenance" })),
+        )
+            .into_response()
+    }
+    async fn by_commitment(
+        axum::extract::Path(digest): axum::extract::Path<String>,
+    ) -> axum::response::Response {
+        if digest == "0".repeat(64) {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "internal" })),
+            )
+                .into_response();
+        }
+        if digest == "1".repeat(64) {
+            return (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                [(axum::http::header::RETRY_AFTER, "0")],
+                Json(json!({ "error": "maintenance" })),
+            )
+                .into_response();
+        }
+        if digest == "2".repeat(64) {
+            return (
+                axum::http::StatusCode::TOO_MANY_REQUESTS,
+                [(axum::http::header::RETRY_AFTER, "86400")],
+                Json(json!({ "error": "rate_limited" })),
+            )
+                .into_response();
+        }
+        (
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            [(axum::http::header::RETRY_AFTER, "3")],
+            Json(json!({ "error": "rate_limited" })),
+        )
+            .into_response()
+    }
+    let app = Router::new()
+        .route("/v1/emissions/unresolved", get(unresolved))
+        .route("/v1/emissions/by-commitment/:digest", get(by_commitment));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    addr
+}
+
+/// A pause the issuance service asks for on a recovery read reaches the issuer
+/// with its status and its `Retry-After`, clamped to the honored range; a
+/// failure without one keeps the node's own answer and sends no wait.
+#[tokio::test]
+async fn recovery_reads_relay_the_wait_the_service_asks_for() {
+    let api_addr = spawn_stub_api_asking_to_wait().await;
+    let node_addr = spawn_node(format!("http://{api_addr}")).await;
+    let client = reqwest::Client::new();
+    let retry_after = |resp: &reqwest::Response| {
+        resp.headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .map(|v| v.to_str().unwrap().to_owned())
+    };
+
+    let unresolved = signed(
+        client.get(format!(
+            "http://{node_addr}/v1/emissions/unresolved?since=2026-08-24T09:00:00Z"
+        )),
+        &SEED_ISSUER_A,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(unresolved.status(), 503);
+    assert_eq!(retry_after(&unresolved).as_deref(), Some("7"));
+
+    let digest = "3f".repeat(32);
+    let by_commitment = signed(
+        client.get(format!(
+            "http://{node_addr}/v1/emissions/by-commitment/{digest}"
+        )),
+        &SEED_ISSUER_A,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(by_commitment.status(), 429);
+    assert_eq!(retry_after(&by_commitment).as_deref(), Some("3"));
+    let body: serde_json::Value = by_commitment.json().await.unwrap();
+    assert_eq!(body["error"], "upstream_unavailable");
+
+    // The relayed wait is clamped to the range clients honor (1 to 900 seconds).
+    for (digest, status, relayed) in [("1", 503, "1"), ("2", 429, "900")] {
+        let resp = signed(
+            client.get(format!(
+                "http://{node_addr}/v1/emissions/by-commitment/{}",
+                digest.repeat(64)
+            )),
+            &SEED_ISSUER_A,
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(resp.status(), status);
+        assert_eq!(retry_after(&resp).as_deref(), Some(relayed));
+    }
+
+    let failed = signed(
+        client.get(format!(
+            "http://{node_addr}/v1/emissions/by-commitment/{}",
+            "0".repeat(64)
+        )),
+        &SEED_ISSUER_A,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(failed.status(), 502);
+    assert_eq!(retry_after(&failed), None);
+}
+
+/// Stub issuance service where every accepted member of a set shares ONE
+/// upstream operation (`OP-SHARED`), still in progress. Its operation read is
+/// slow enough for concurrent node reads to overlap, and counts the requests
+/// it receives.
+#[derive(Clone, Default)]
+struct SharedOpStub {
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+async fn spawn_stub_api_shared_operation() -> (SocketAddr, SharedOpStub) {
+    async fn submit(Json(body): Json<serde_json::Value>) -> Json<serde_json::Value> {
+        let n = body["submission_set"]["payload"]["certificates"]
+            .as_array()
+            .map_or(0, Vec::len);
+        let results: Vec<serde_json::Value> = (0..n)
+            .map(|i| {
+                json!({
+                    "commitment_index": i,
+                    "status": "accepted",
+                    "operation_id": "OP-SHARED"
+                })
+            })
+            .collect();
+        Json(json!({ "submission_set_id": "stub-shared-set", "results": results }))
+    }
+    async fn read(
+        State(st): State<SharedOpStub>,
+        axum::extract::Path(id): axum::extract::Path<String>,
+    ) -> Json<serde_json::Value> {
+        st.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        Json(json!({ "operation_id": id, "status": "processing" }))
+    }
+    let state = SharedOpStub::default();
+    let app = Router::new()
+        .route("/v1/submit", post(submit))
+        .route("/v1/operations/:operation_id", get(read))
+        .with_state(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (addr, state)
+}
+
+/// Issue an N-member set for `seed` and return the node-local operation ids.
+async fn issue_members(
+    client: &reqwest::Client,
+    node_addr: SocketAddr,
+    seed: &[u8; 32],
+    n: usize,
+) -> Vec<String> {
+    let now = Utc::now().trunc_subsecs(0);
+    let fixture = shared::submission_set_fixture::make_dev_submission_set_n(
+        now - Duration::minutes(1),
+        now + Duration::minutes(30),
+        n,
+    );
+    let commitments: Vec<serde_json::Value> = fixture
+        .submission_set
+        .certificates
+        .iter()
+        .map(|c| issue_member(c, seed))
+        .collect();
+    let resp = signed(
+        client
+            .post(format!("http://{node_addr}/v1/issue"))
+            .json(&json!({ "commitments": commitments })),
+        seed,
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(resp.status(), 200, "issue accepted");
+    let body: serde_json::Value = resp.json().await.unwrap();
+    body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["operation_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+async fn read_all(
+    client: &reqwest::Client,
+    node_addr: SocketAddr,
+    reads: &[(String, [u8; 32])],
+) -> Vec<serde_json::Value> {
+    let tasks: Vec<_> = reads
+        .iter()
+        .map(|(op_id, seed)| {
+            let req = signed(
+                client.get(format!("http://{node_addr}/v1/operations/{op_id}")),
+                seed,
+            );
+            tokio::spawn(async move {
+                let resp = req.send().await.unwrap();
+                assert_eq!(resp.status(), 200);
+                resp.json::<serde_json::Value>().await.unwrap()
+            })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.unwrap());
+    }
+    out
+}
+
+/// Many members of one submission set share one upstream operation. Concurrent
+/// reads of those members on the node send ONE request upstream and all
+/// receive its answer; a read within the reuse window sends none.
+#[tokio::test]
+async fn concurrent_reads_of_members_of_one_upstream_operation_send_one_request() {
+    let (api_addr, stub) = spawn_stub_api_shared_operation().await;
+    let node_addr = spawn_node(format!("http://{api_addr}")).await;
+    let client = reqwest::Client::new();
+
+    let ops = issue_members(&client, node_addr, &SEED_ISSUER_A, 4).await;
+    assert_eq!(ops.len(), 4);
+    let reads: Vec<(String, [u8; 32])> = ops
+        .iter()
+        .cycle()
+        .take(16)
+        .map(|op| (op.clone(), SEED_ISSUER_A))
+        .collect();
+    for body in read_all(&client, node_addr, &reads).await {
+        assert_eq!(body["status"], "processing", "upstream view: {body}");
+    }
+    assert_eq!(
+        stub.reads.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "16 concurrent reads of one upstream operation must send one upstream request"
+    );
+
+    read_all(&client, node_addr, &reads[..1]).await;
+    assert_eq!(stub.reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// Two issuers whose members happen to carry the same upstream operation id
+/// never share an answer: each issuer's reads go upstream on their own.
+#[tokio::test]
+async fn reads_from_different_issuers_never_share_an_upstream_answer() {
+    let (api_addr, stub) = spawn_stub_api_shared_operation().await;
+    let node_addr = spawn_node(format!("http://{api_addr}")).await;
+    let client = reqwest::Client::new();
+
+    let ops_a = issue_members(&client, node_addr, &SEED_ISSUER_A, 2).await;
+    let ops_b = issue_members(&client, node_addr, &SEED_OTHER, 2).await;
+    let reads: Vec<(String, [u8; 32])> = ops_a
+        .iter()
+        .map(|op| (op.clone(), SEED_ISSUER_A))
+        .chain(ops_b.iter().map(|op| (op.clone(), SEED_OTHER)))
+        .collect();
+    read_all(&client, node_addr, &reads).await;
+    assert_eq!(
+        stub.reads.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "one upstream request per issuer scope"
+    );
 }

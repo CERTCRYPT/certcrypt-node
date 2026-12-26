@@ -12,10 +12,20 @@
 # and a disabled hook checks nothing. Each repo's scripts/ci.sh says what it
 # runs and why.
 #
-# ON SUCCESS it leaves a mark: .git/ci-passed/<sha>, local, never pushed, so
-# later tooling can tell these checks already passed for that exact commit.
-# The mark is written only when what was checked IS that commit: the pushed
-# sha is HEAD and no tracked file differs from it.
+# ON SUCCESS it leaves a mark: .git/ci-passed/<tree>, local, never pushed,
+# named after the git tree of exactly what was checked (the tracked files and
+# anything added to the index, as they were on disk). The mark is written only
+# when that content did not change while the checks ran.
+#
+# The checks run once per content: a push whose commit has the same tree as a
+# mark younger than 24 hours, with no tracked file differing from it, does not
+# run scripts/ci.sh again (the secrets check still runs). 24 hours because some
+# checks talk to shared services whose state moves. Later tooling (a deploy)
+# can trust the same mark for that commit's tree.
+#
+# Run it by hand to check before committing: .githooks/pre-push
+# (add new files to the index first, so they are part of what is checked and
+# of the tree the mark names). CI_FULL=1 always runs every check.
 #
 # Install:  git config core.hooksPath .githooks   (once per clone)
 #
@@ -44,6 +54,24 @@ fi
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root" || exit 1
 repo_name="$(basename "$repo_root")"
+
+# The tree of what is on disk: the index, with every tracked file as it is in
+# the working tree. Untracked files that were never added are not part of it.
+# Equal to HEAD^{tree} when nothing differs from the commit.
+content_tree() {
+  local idx tree
+  idx="$(mktemp "${TMPDIR:-/tmp}/ci-index.XXXXXX")" || return 1
+  cp "$(git rev-parse --git-path index)" "$idx" 2>/dev/null || :
+  if GIT_INDEX_FILE="$idx" git add -u -- . >/dev/null 2>&1; then
+    tree="$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null)" || tree=""
+  else
+    tree=""
+  fi
+  rm -f "$idx"
+  [ -n "$tree" ] && printf '%s\n' "$tree"
+}
+mark_dir="$(git rev-parse --git-path ci-passed)"
+checked_tree="$(content_tree || true)"
 
 echo ""
 echo "── pre-push checks · ${repo_name} ──"
@@ -78,7 +106,76 @@ run_check() {
 # 1. The repo's checks, via the SAME script `make ci` runs. Kept in one place on
 #    purpose: two copies of "the checks" drift, and the day they disagree, one
 #    of them reports green on a push the other refuses.
-run_check "scripts/ci.sh" bash scripts/ci.sh
+# Progress of scripts/ci.sh, so a long run says where it is: each phase
+# (a line starting "▸ ") as n/N with the time so far and the time left, and
+# each test binary cargo runs as n/M. N, M and the time left come from the last
+# run that passed in this clone (.git/ci-timings: phase, seconds, binaries),
+# local and never pushed; on the first run only the count of "▸" lines in
+# scripts/ci.sh is known.
+ci_with_progress() {
+  local timings new rc
+  timings="$(git rev-parse --git-path ci-timings)"
+  new="$timings.new"
+  bash scripts/ci.sh 2>&1 | awk -v prev="$timings" -v out="$new" \
+    -v guess="$(grep -c '^[[:space:]]*echo "▸ ' scripts/ci.sh || true)" '
+    function now(  t, c) { c = "date +%s"; c | getline t; close(c); return t + 0 }
+    function fmt(s) {
+      if (s >= 3600) return sprintf("%dh%02dm", int(s / 3600), int((s % 3600) / 60))
+      if (s >= 60) return sprintf("%dm", int((s + 30) / 60))
+      return sprintf("%ds", s)
+    }
+    function close_phase() { if (phase) dur[phase] = now() - pstart }
+    BEGIN {
+      start = now(); phase = 0; known = 0
+      while ((getline line < prev) > 0) {
+        split(line, f, "\t"); known++; pdur[known] = f[2] + 0; pbins[known] = f[3] + 0
+      }
+      total = known ? known : guess + 0
+    }
+    /^▸ / {
+      close_phase(); phase++; pstart = now(); bins[phase] = 0
+      label = $0; sub(/^▸ /, "", label); name[phase] = label
+      left = 0; for (i = phase; i <= known; i++) left += pdur[i]
+      eta = known ? sprintf(" · ~%s left", fmt(left)) : ""
+      printf "%s   [phase %d/%d · %s%s]\n", $0, phase, (phase > total ? phase : total), fmt(now() - start), eta
+      fflush(); next
+    }
+    /^[[:space:]]*(Running|Doc-tests) / && phase {
+      bins[phase]++
+      of = (pbins[phase] >= bins[phase]) ? "/" pbins[phase] : ""
+      printf "  [%d/%d · test %d%s] %s\n", phase, (phase > total ? phase : total), bins[phase], of, $0
+      fflush(); next
+    }
+    { print; fflush() }
+    END {
+      close_phase()
+      for (i = 1; i <= phase; i++) printf "%s\t%d\t%d\n", name[i], dur[i], bins[i] > out
+      printf "  (scripts/ci.sh: %s)\n", fmt(now() - start)
+    }'
+  rc=${PIPESTATUS[0]}
+  if [ "$rc" -eq 0 ] && [ -s "$new" ]; then mv "$new" "$timings"; else rm -f "$new"; fi
+  return "$rc"
+}
+# A push of content these checks already passed on, recently, skips them.
+skip_ci=0
+if [ -n "$pushed_shas" ] && [ -n "$checked_tree" ] && [ "${CI_FULL:-0}" != 1 ]; then
+  head_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null || true)"
+  head_sha_now="$(git rev-parse HEAD 2>/dev/null || true)"
+  only_head=1
+  for sha in $pushed_shas; do [ "$sha" = "$head_sha_now" ] || only_head=0; done
+  mark="$mark_dir/$checked_tree"
+  if [ "$only_head" = 1 ] && [ "$head_tree" = "$checked_tree" ] \
+     && [ -f "$mark" ] && [ -n "$(find "$mark" -mmin -1440 2>/dev/null)" ]; then
+    skip_ci=1
+  fi
+fi
+if [ "$skip_ci" = 1 ]; then
+  echo ""
+  echo "▸ scripts/ci.sh"
+  echo "  ✓ already passed on this exact content at $(cat "$mark") (tree ${checked_tree:0:7}); not run again. CI_FULL=1 runs it."
+else
+  run_check "scripts/ci.sh" ci_with_progress
+fi
 
 # 2. No secrets in what is about to be pushed. A rendered .env or a .secrets.
 #    file is gitignored, but `git add -f` overrides that without a word.
@@ -105,22 +202,17 @@ if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 
-# 3. The ci mark (see the header).
-head_sha="$(git rev-parse HEAD)"
-if git diff --quiet HEAD -- 2>/dev/null; then
-  for sha in $pushed_shas; do
-    if [ "$sha" = "$head_sha" ]; then
-      mark_dir="$(git rev-parse --git-path ci-passed)"
-      mkdir -p "$mark_dir" && date -u +%Y-%m-%dT%H:%M:%SZ > "$mark_dir/$sha"
-      echo "ci mark: ${sha:0:7}"
-    fi
-  done
+# 3. The ci mark (see the header): only for content that did not change while
+#    the checks ran, and not refreshed by a push that skipped them.
+if [ "$skip_ci" = 0 ] && [ -n "$checked_tree" ] && [ "$(content_tree || true)" = "$checked_tree" ]; then
+  mkdir -p "$mark_dir" && date -u +%Y-%m-%dT%H:%M:%SZ > "$mark_dir/$checked_tree"
+  echo "ci mark: tree ${checked_tree:0:7}"
 fi
 
 # 4. An optional check this clone may configure (git config hooks.postPushCheck):
 # a command that receives the repo's directory name and reports what the push
-# leaves to do. Informational only: it never refuses the push.
-if [ -z "${POST_PUSH_CHECK_DONE:-}" ]; then
+# leaves to do. Informational only: it never refuses the push. Not on a run by hand.
+if [ -n "$pushed_shas" ] && [ -z "${POST_PUSH_CHECK_DONE:-}" ]; then
   post_check="$(git config --get hooks.postPushCheck || true)"
   if [ -n "$post_check" ]; then
     $post_check "$(basename "$(git rev-parse --show-toplevel)")" || true

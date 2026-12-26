@@ -20,7 +20,7 @@
 openapi: 3.1.0
 info:
   title: CERTCRYPT Node HTTP API
-  version: 1.0.1
+  version: 1.0.2
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -559,6 +559,12 @@ paths:
         service has no view yet or cannot be reached, the local record is
         returned.
 
+        The members of one submission set share one upstream operation, so
+        the node coalesces these reads per issuer and upstream operation:
+        concurrent reads wait for one request to the service, and an answer
+        that is not terminal is reused for up to 2 seconds. A terminal answer
+        is never reused.
+
         To let the service release the upstream view, send the issuer's read
         proof over the upstream operation id in `X-Certcrypt-Issuer-Read`; the
         node relays it unchanged and adds its own operator proof over the same
@@ -701,10 +707,25 @@ paths:
               example:
                 error: not_found
                 message: no emission for this capacity-evidence digest
+        '429':
+          description: |
+            The issuance service asked to retry later (`upstream_unavailable`);
+            its status and `Retry-After` are relayed.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeError'
+              example:
+                error: upstream_unavailable
+                message: the issuance service asked to retry later
         '502':
           description: |
             The issuance service did not answer, or answered with any
-            non-success status other than 404 (`upstream_unavailable`).
+            non-success status other than 404 and other than a 429 or 503
+            carrying `Retry-After` (`upstream_unavailable`).
           content:
             application/json:
               schema:
@@ -713,7 +734,17 @@ paths:
                 error: upstream_unavailable
                 message: the issuance service did not answer
         '503':
-          $ref: '#/components/responses/Timeout'
+          description: |
+            The request exceeded the node's time budget (empty body), or the
+            issuance service answered 503 with `Retry-After`
+            (`upstream_unavailable`, with its `Retry-After` relayed).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NodeError'
 
   /v1/emissions/unresolved:
     get:
@@ -785,8 +816,8 @@ paths:
         '4XX':
           description: |
             The issuance service refused the read for another reason; its
-            status code is relayed. The upstream body and `Retry-After` are not
-            relayed.
+            status code is relayed. The upstream body is not relayed; on 429
+            its `Retry-After` is.
           content:
             application/json:
               schema:
@@ -804,7 +835,11 @@ paths:
         '503':
           description: |
             The request exceeded the node's time budget (empty body), or the
-            issuance service answered 503 (`upstream refused the read`).
+            issuance service answered 503 (`upstream refused the read`, with
+            its `Retry-After` when it sent one).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:

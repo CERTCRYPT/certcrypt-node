@@ -34,6 +34,46 @@ use crate::store::{JournalError, JournalStore, OperationRecord, OperationState, 
 const TERMINAL_WHEN_RECORDED_SQL: &str = "('rejected', 'replay_detected', \
      'insufficient_capacity', 'pre_evaluation_rejected', 'submission_failed')";
 
+/// Stamps the write time on rows that predate the retention timestamps.
+///
+/// Reads only `idx_operations_unstamped_recorded`, which holds just those rows:
+/// once every row carries the timestamp the index is empty and this statement
+/// costs one index probe, however large the table. `INDEXED BY` turns a plan
+/// that could not use the index into an error instead of a full scan.
+const STAMP_RECORDED_SQL: &str = "UPDATE operations SET recorded_at_ms = ?1
+     WHERE rowid IN (SELECT rowid FROM operations
+                         INDEXED BY idx_operations_unstamped_recorded
+                     WHERE recorded_at_ms IS NULL LIMIT ?2)";
+
+/// Purges up to `?3` records past retention: terminal ones `?2` after they
+/// ended, open `accepted` ones `2 * ?2` after they were written. Each branch
+/// reads only its own partial index, in the order of the timestamp it compares.
+const PURGE_SQL: &str = "DELETE FROM operations
+     WHERE rowid IN (
+         SELECT rowid FROM operations INDEXED BY idx_operations_terminal_at
+         WHERE terminal_at_ms IS NOT NULL AND terminal_at_ms <= ?1 - ?2
+         UNION ALL
+         SELECT rowid FROM operations INDEXED BY idx_operations_open_recorded_at
+         WHERE terminal_at_ms IS NULL
+           AND recorded_at_ms <= ?1 - 2 * ?2
+           AND json_extract(state_json, '$.state') = 'accepted'
+         LIMIT ?3)";
+
+/// Stamps the terminal time on rows that predate the retention timestamps and
+/// were terminal when written. Reads only `idx_operations_unstamped_terminal`,
+/// empty once every such row is stamped (see [`STAMP_RECORDED_SQL`]).
+fn stamp_terminal_sql() -> String {
+    format!(
+        "UPDATE operations SET terminal_at_ms = ?1
+         WHERE rowid IN (SELECT rowid FROM operations
+                             INDEXED BY idx_operations_unstamped_terminal
+                         WHERE terminal_at_ms IS NULL
+                           AND json_extract(state_json, '$.state')
+                               IN {TERMINAL_WHEN_RECORDED_SQL}
+                         LIMIT ?2)"
+    )
+}
+
 impl From<rusqlite::Error> for JournalError {
     fn from(e: rusqlite::Error) -> Self {
         JournalError::Backend(e.to_string())
@@ -118,14 +158,26 @@ impl SqliteJournal {
         }
         // The retention sweep's two predicates. Partial indexes keep them small:
         // the open-record one only ever covers `accepted` rows still settling.
-        conn.execute_batch(
+        //
+        // The two `unstamped` indexes hold only rows that predate the retention
+        // timestamps. `put` stamps every row it writes, so they are empty once
+        // those rows are stamped, and the stamping statements of each purge batch
+        // stay one index probe instead of a pass over the table. Building them
+        // reads the table once, when the node first opens it.
+        conn.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS idx_operations_terminal_at
                  ON operations (terminal_at_ms) WHERE terminal_at_ms IS NOT NULL;
              CREATE INDEX IF NOT EXISTS idx_operations_open_recorded_at
                  ON operations (recorded_at_ms) WHERE terminal_at_ms IS NULL;
              CREATE INDEX IF NOT EXISTS idx_operations_request
-                 ON operations (request_id);",
-        )?;
+                 ON operations (request_id);
+             CREATE INDEX IF NOT EXISTS idx_operations_unstamped_recorded
+                 ON operations (operation_id) WHERE recorded_at_ms IS NULL;
+             CREATE INDEX IF NOT EXISTS idx_operations_unstamped_terminal
+                 ON operations (operation_id)
+                 WHERE terminal_at_ms IS NULL
+                   AND json_extract(state_json, '$.state') IN {TERMINAL_WHEN_RECORDED_SQL};"
+        ))?;
         Ok(())
     }
 
@@ -338,37 +390,20 @@ impl JournalStore for SqliteJournal {
         // 1. Rows written before the timestamps existed. Their retention starts
         //    now — the conservative choice: the node never learned their real
         //    age, and guessing low would purge records an issuer may still read.
-        let mut stamped = conn.execute(
-            "UPDATE operations SET recorded_at_ms = ?1
-             WHERE rowid IN (SELECT rowid FROM operations
-                             WHERE recorded_at_ms IS NULL LIMIT ?2)",
-            rusqlite::params![now_ms, limit],
-        )?;
-        stamped += conn.execute(
-            &format!(
-                "UPDATE operations SET terminal_at_ms = ?1
-                 WHERE rowid IN (SELECT rowid FROM operations
-                                 WHERE terminal_at_ms IS NULL
-                                   AND json_extract(state_json, '$.state')
-                                       IN {TERMINAL_WHEN_RECORDED_SQL}
-                                 LIMIT ?2)"
-            ),
-            rusqlite::params![now_ms, limit],
-        )?;
+        //    Both statements read partial indexes that are empty once those rows
+        //    are stamped, so a batch never walks the table to find none.
+        let mut stamped = conn
+            .prepare_cached(STAMP_RECORDED_SQL)?
+            .execute(rusqlite::params![now_ms, limit])?;
+        stamped += conn
+            .prepare_cached(&stamp_terminal_sql())?
+            .execute(rusqlite::params![now_ms, limit])?;
         // 2. The purge itself. See `JournalStore::purge_expired` for the rules.
-        let purged = conn.execute(
-            "DELETE FROM operations
-             WHERE rowid IN (
-                 SELECT rowid FROM operations
-                 WHERE terminal_at_ms IS NOT NULL AND terminal_at_ms <= ?1 - ?2
-                 UNION ALL
-                 SELECT rowid FROM operations
-                 WHERE terminal_at_ms IS NULL
-                   AND recorded_at_ms <= ?1 - 2 * ?2
-                   AND json_extract(state_json, '$.state') = 'accepted'
-                 LIMIT ?3)",
-            rusqlite::params![now_ms, retention_ms, limit],
-        )?;
+        let purged = conn.prepare_cached(PURGE_SQL)?.execute(rusqlite::params![
+            now_ms,
+            retention_ms,
+            limit
+        ])?;
         // 3. Deleting only marks pages free; hand a bounded number back to the
         //    filesystem so the file actually shrinks, without one long pass.
         if purged > 0 {
@@ -491,5 +526,117 @@ mod tests {
             1,
             "upsert, not insert"
         );
+    }
+
+    /// Fills a journal with `n` records written by `put`, so every one is
+    /// stamped: half terminal, half open and still settling.
+    fn stamped_journal(n: usize) -> SqliteJournal {
+        let j = SqliteJournal::open(":memory:").unwrap();
+        for i in 0..n {
+            let mut r = rec(&format!("op-{i:07}"), "contract:A");
+            if i % 2 == 0 {
+                r.state = OperationState::Rejected {
+                    reason_code: "r".into(),
+                    message: "m".into(),
+                };
+            }
+            j.put(r).unwrap();
+        }
+        j
+    }
+
+    /// (full-scan steps, VM steps) of one execution of `sql`.
+    fn cost(j: &SqliteJournal, sql: &str, params: &[&dyn rusqlite::ToSql]) -> (i32, i32) {
+        j.with_conn_for_test(|conn| {
+            let mut stmt = conn.prepare(sql).unwrap();
+            stmt.execute(params).unwrap();
+            (
+                stmt.get_status(rusqlite::StatementStatus::FullscanStep),
+                stmt.get_status(rusqlite::StatementStatus::VmStep),
+            )
+        })
+    }
+
+    #[test]
+    fn a_purge_batch_never_walks_the_table() {
+        // Nothing is due: every row is stamped and inside retention. A batch
+        // must cost the same on a small and on a large journal, and none of its
+        // statements may walk the table.
+        let now = chrono::Utc::now().timestamp_millis();
+        let retention = 30 * 24 * 3_600_000_i64;
+        let terminal_sql = stamp_terminal_sql();
+        let mut steps = Vec::new();
+        for n in [2_000, 50_000] {
+            let j = stamped_journal(n);
+            let stamp_recorded = cost(&j, STAMP_RECORDED_SQL, &[&now, &500_i64]);
+            let stamp_terminal = cost(&j, &terminal_sql, &[&now, &500_i64]);
+            let purge = cost(&j, PURGE_SQL, &[&now, &retention, &500_i64]);
+            for (name, (fullscan, _)) in [
+                ("stamp recorded", stamp_recorded),
+                ("stamp terminal", stamp_terminal),
+                ("purge", purge),
+            ] {
+                assert_eq!(fullscan, 0, "{name} walked the table with {n} rows");
+            }
+            steps.push((stamp_recorded.1, stamp_terminal.1, purge.1));
+            let out = j.purge_expired(now, retention, 500).unwrap();
+            assert_eq!((out.stamped, out.purged), (0, 0));
+        }
+        assert_eq!(
+            steps[0], steps[1],
+            "the cost of a batch depends on the table size"
+        );
+    }
+
+    #[test]
+    fn rows_without_timestamps_are_found_through_the_unstamped_indexes() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let j = stamped_journal(1_000);
+        // Rows written before the timestamps existed: one open, one terminal.
+        j.with_conn_for_test(|conn| {
+            conn.execute(
+                "UPDATE operations SET recorded_at_ms = NULL, terminal_at_ms = NULL
+                 WHERE operation_id IN ('op-0000000', 'op-0000001')",
+                [],
+            )
+            .unwrap();
+        });
+        // Each statement walks its partial index, which holds only the rows it
+        // has to stamp, never the table: 2 rows without a write time, 1 of
+        // them terminal, out of 1,000.
+        let (fullscan, _) = cost(&j, STAMP_RECORDED_SQL, &[&now, &500_i64]);
+        assert!(
+            fullscan <= 2,
+            "{fullscan} full-scan steps for 2 rows to stamp"
+        );
+        let (fullscan, _) = cost(&j, &stamp_terminal_sql(), &[&now, &500_i64]);
+        assert!(
+            fullscan <= 1,
+            "{fullscan} full-scan steps for 1 row to stamp"
+        );
+        let unstamped: i64 = j.with_conn_for_test(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM operations
+                 WHERE recorded_at_ms IS NULL
+                    OR (terminal_at_ms IS NULL AND operation_id = 'op-0000000')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            unstamped, 0,
+            "both rows stamped, the terminal one as terminal"
+        );
+        // The open one keeps settling: it is not stamped terminal.
+        let open_terminal: Option<i64> = j.with_conn_for_test(|conn| {
+            conn.query_row(
+                "SELECT terminal_at_ms FROM operations WHERE operation_id = 'op-0000001'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(open_terminal, None);
     }
 }

@@ -107,7 +107,7 @@ async fn main() -> anyhow::Result<()> {
     // — the system-domain Level-1 public key and the pinned
     // `system_root_fingerprint`. The issuer PRESENTS a SignedLevel1Binding + a
     // fresh possession signature; the node verifies it locally, exactly as the
-    // offline verifier checks a PoI.
+    // offline verifier checks an `independence_proof`.
     let issuer_verifier = {
         let fingerprint = std::env::var("CERTCRYPT_SYSTEM_ROOT_FINGERPRINT").map_err(|_| {
             anyhow::anyhow!("CERTCRYPT_SYSTEM_ROOT_FINGERPRINT must be set (64 lowercase hex)")

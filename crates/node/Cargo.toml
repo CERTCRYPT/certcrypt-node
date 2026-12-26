@@ -48,3 +48,5 @@ capacity-verify = { workspace = true }
 # The public-API tests assert a chosen PRAGMA actually took effect, which means
 # reading it back from the file the way an embedder would.
 rusqlite = { workspace = true }
+# Timing tests of the operation-read map run on a paused clock.
+tokio = { workspace = true, features = ["test-util"] }

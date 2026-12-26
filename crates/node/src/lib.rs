@@ -58,6 +58,7 @@ pub mod capacity_wait;
 pub mod domain_binding;
 pub mod http;
 mod journaling;
+pub mod operation_reads;
 pub mod ops;
 pub mod outbox;
 pub mod relay;

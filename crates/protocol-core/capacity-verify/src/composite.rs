@@ -14,7 +14,7 @@
 
 //! Composite signature (CERTCRYPT Composite Signature Profile), `composite-signature/1`.
 //!
-//! The permanent trust chain (the Proof of Independence, the Level-1
+//! The permanent trust chain (the `independence_proof`, the Level-1
 //! authorization binding, the emission certificate, the system-foundation root)
 //! signs as a **composite**: every component signs the SAME domain-separated
 //! message `M'`, and verification is **AND** — valid iff ALL components verify.
